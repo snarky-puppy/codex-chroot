@@ -1,0 +1,44 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+image="${CODEX_CHROOT_IMAGE:-codex-chroot}"
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)"
+home_dir="${CODEX_CHROOT_HOME:-$script_dir/.codex-home}"
+node_version="${CODEX_CHROOT_NODE_VERSION:-20.11.1}"
+go_version="${CODEX_CHROOT_GO_VERSION:-latest}"
+
+mkdir -p "$home_dir"
+if [[ ! -f "$home_dir/.tool-versions" ]]; then
+  printf "nodejs %s\ngolang %s\n" "$node_version" "$go_version" > "$home_dir/.tool-versions"
+fi
+
+if ! grep -q '^golang ' "$home_dir/.tool-versions"; then
+  printf "golang %s\n" "$go_version" >> "$home_dir/.tool-versions"
+fi
+
+# Allocate a TTY only when the caller has one.
+docker_args=(--rm)
+if [[ -t 0 && -t 1 ]]; then
+  docker_args+=(-it)
+fi
+
+docker_args+=(
+  -v "$(pwd):/workspace"
+  -v "$home_dir:/home/codex"
+  -w /workspace
+)
+
+if [[ "$#" -eq 0 ]]; then
+  set -- codex
+elif [[ "${1:-}" == "--bash" ]]; then
+  shift
+  set -- bash "$@"
+elif [[ "${1:0:1}" == "-" ]]; then
+  set -- codex "$@"
+fi
+
+if [[ "${1:-}" == "codex" ]]; then
+  set -- "$1" --sandbox danger-full-access --ask-for-approval never "${@:2}"
+fi
+
+exec docker run "${docker_args[@]}" "$image" "$@"
